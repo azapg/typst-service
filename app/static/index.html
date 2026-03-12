@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Typst Service Console</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, sans-serif; }
+    .app { padding: 14px; display: grid; gap: 12px; }
+    .card { border: 1px solid #777; border-radius: 8px; padding: 10px; background: rgba(127, 127, 127, 0.08); }
+    .tabs { display: flex; gap: 8px; }
+    .tab-btn { width: auto; padding: 8px 12px; border: 1px solid #777; border-radius: 6px; cursor: pointer; background: transparent; }
+    .tab-btn.active { background: #3b82f620; border-color: #3b82f6; }
+    .view { display: none; }
+    .view.active { display: block; }
+    label { display: block; font-size: 13px; margin-bottom: 4px; font-weight: 600; }
+    input, textarea, select, button { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #777; background: transparent; }
+    button { cursor: pointer; }
+    .mono { font-family: Consolas, monospace; }
+    .small { font-size: 12px; opacity: 0.9; }
+    .status { min-height: 18px; margin-top: 6px; }
+    .split { display: grid; grid-template-columns: 420px minmax(420px, 1fr); gap: 12px; align-items: start; }
+    .manager-grid { display: grid; grid-template-columns: 360px 1fr; gap: 12px; align-items: start; }
+    .stack { display: grid; gap: 8px; }
+    .inline { display: flex; gap: 8px; align-items: center; }
+    .inline > * { width: auto; }
+    .template-list { max-height: 60vh; overflow: auto; border: 1px solid #777; border-radius: 6px; }
+    .template-item { padding: 8px; border-bottom: 1px solid #777; cursor: pointer; }
+    .template-item:last-child { border-bottom: 0; }
+    .template-item.active { background: #3b82f620; }
+    .kv-row { display: grid; grid-template-columns: 1fr 1fr 40px; gap: 8px; margin-bottom: 8px; }
+    .preview-wrap { min-height: 82vh; border: 1px dashed #777; border-radius: 6px; display: flex; align-items: center; justify-content: center; padding: 8px; overflow: auto; }
+    img, object, iframe { width: 100%; min-height: 80vh; border: 0; background: white; }
+    pre { margin: 0; max-height: 180px; overflow: auto; }
+    @media (max-width: 1200px) {
+      .split, .manager-grid { grid-template-columns: 1fr; }
+      .preview-wrap, img, object, iframe { min-height: 420px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="card">
+      <h1 style="margin: 0 0 10px 0;">Typst Service Console</h1>
+      <div class="inline">
+        <label for="token" style="margin: 0;">Bearer Token</label>
+        <input id="token" class="mono" placeholder="local-dev-token" />
+      </div>
+      <p class="small" style="margin: 8px 0 0 0;">Use tabs below: template CRUD in Manager, live rendering in Playground.</p>
+    </section>
+
+    <section class="card">
+      <div class="tabs">
+        <button id="tabManager" class="tab-btn active" type="button">Template Manager</button>
+        <button id="tabPlayground" class="tab-btn" type="button">Playground</button>
+      </div>
+    </section>
+
+    <section id="viewManager" class="view active">
+      <div class="manager-grid">
+        <section class="card stack">
+          <h2 style="margin: 0;">Templates</h2>
+          <div class="inline">
+            <button id="refreshTemplatesBtn" type="button">Refresh</button>
+            <button id="newTemplateBtn" type="button">New</button>
+          </div>
+          <div id="templateList" class="template-list"></div>
+          <div id="managerListStatus" class="status small"></div>
+        </section>
+
+        <section class="card stack">
+          <h2 style="margin: 0;">Editor</h2>
+          <label for="managerTemplateId">Template ID</label>
+          <input id="managerTemplateId" class="mono" readonly />
+
+          <label for="managerTemplateName">Template Name</label>
+          <input id="managerTemplateName" />
+
+          <label for="managerTemplateCode">Typst Code</label>
+          <textarea id="managerTemplateCode" class="mono" rows="16">#let payload = json.decode(sys.inputs.at("payload"))
+#set text(size: 18pt)
+Invoice: #payload.invoice_id \
+Company: #payload.company_name</textarea>
+
+          <div class="inline">
+            <button id="createTemplateBtn" type="button">Create</button>
+            <button id="updateTemplateBtn" type="button">Update</button>
+            <button id="deleteTemplateBtn" type="button">Delete</button>
+            <button id="useInPlaygroundBtn" type="button">Use in Playground</button>
+          </div>
+          <div id="managerEditStatus" class="status small"></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="viewPlayground" class="view">
+      <div class="split">
+        <section class="card stack">
+          <h2 style="margin: 0;">Settings</h2>
+
+          <label for="playTemplateId">Template</label>
+          <div class="inline">
+            <select id="playTemplateId" class="mono" style="width: 100%;"></select>
+            <button id="reloadPlayTemplatesBtn" type="button">Reload</button>
+          </div>
+
+          <label for="format">Output Format</label>
+          <select id="format">
+            <option value="svg">svg</option>
+            <option value="png">png</option>
+            <option value="pdf">pdf</option>
+          </select>
+
+          <div class="inline">
+            <label for="autoRender" style="margin: 0;">Auto-render</label>
+            <input id="autoRender" type="checkbox" checked style="width: auto;" />
+            <button id="renderBtn" type="button">Render Now</button>
+            <button id="downloadBtn" type="button" disabled>Download</button>
+          </div>
+          <div id="compileStatus" class="status small"></div>
+
+          <h3 style="margin: 8px 0 0 0;">Data parameters</h3>
+          <label for="payloadMode">Payload input mode</label>
+          <select id="payloadMode">
+            <option value="kv">Key/value editor</option>
+            <option value="raw">Raw JSON</option>
+          </select>
+          <section id="kvPayloadSection">
+            <div id="dataRows"></div>
+            <button id="addDataRowBtn" type="button">Add data parameter</button>
+          </section>
+          <section id="rawPayloadSection" style="display: none;">
+            <textarea id="rawPayloadInput" class="mono" rows="12"></textarea>
+            <p class="small">Must be valid JSON object.</p>
+          </section>
+
+          <h3 style="margin: 8px 0 0 0;">Asset URLs</h3>
+          <div id="assetRows"></div>
+          <button id="addAssetRowBtn" type="button">Add asset URL</button>
+
+          <h3 style="margin: 8px 0 0 0;">Payload preview</h3>
+          <pre id="payloadPreview" class="mono small"></pre>
+        </section>
+
+        <section class="card">
+          <h2 style="margin: 0 0 8px 0;">Render Preview</h2>
+          <div id="previewWrap" class="preview-wrap">
+            <span class="small">Select a template and render.</span>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const managerView = document.getElementById("viewManager");
+    const playgroundView = document.getElementById("viewPlayground");
+    const tabManager = document.getElementById("tabManager");
+    const tabPlayground = document.getElementById("tabPlayground");
+    const tokenEl = document.getElementById("token");
+
+    const templateListEl = document.getElementById("templateList");
+    const managerListStatusEl = document.getElementById("managerListStatus");
+    const managerEditStatusEl = document.getElementById("managerEditStatus");
+    const managerTemplateIdEl = document.getElementById("managerTemplateId");
+    const managerTemplateNameEl = document.getElementById("managerTemplateName");
+    const managerTemplateCodeEl = document.getElementById("managerTemplateCode");
+
+    const playTemplateIdEl = document.getElementById("playTemplateId");
+    const formatEl = document.getElementById("format");
+    const payloadModeEl = document.getElementById("payloadMode");
+    const autoRenderEl = document.getElementById("autoRender");
+    const compileStatusEl = document.getElementById("compileStatus");
+    const previewWrapEl = document.getElementById("previewWrap");
+    const payloadPreviewEl = document.getElementById("payloadPreview");
+    const downloadBtn = document.getElementById("downloadBtn");
+    const dataRowsEl = document.getElementById("dataRows");
+    const kvPayloadSectionEl = document.getElementById("kvPayloadSection");
+    const rawPayloadSectionEl = document.getElementById("rawPayloadSection");
+    const rawPayloadInputEl = document.getElementById("rawPayloadInput");
+    const assetRowsEl = document.getElementById("assetRows");
+
+    let templates = [];
+    let selectedTemplateId = "";
+    let renderTimer = null;
+    let lastBlobUrl = null;
+    let lastExtension = null;
+
+    function authHeaders() {
+      const token = tokenEl.value.trim() || "local-dev-token";
+      return { "Authorization": `Bearer ${token}` };
+    }
+
+    function setActiveTab(tab) {
+      const isManager = tab === "manager";
+      tabManager.classList.toggle("active", isManager);
+      tabPlayground.classList.toggle("active", !isManager);
+      managerView.classList.toggle("active", isManager);
+      playgroundView.classList.toggle("active", !isManager);
+    }
+
+    function setManagerStatus(message) {
+      managerEditStatusEl.textContent = message;
+    }
+
+    function setCompileStatus(message) {
+      compileStatusEl.textContent = message;
+    }
+
+    function newTemplateDraft() {
+      selectedTemplateId = "";
+      managerTemplateIdEl.value = "";
+      managerTemplateNameEl.value = "";
+      managerTemplateCodeEl.value = "#let payload = json.decode(sys.inputs.at(\"payload\"))\n#set text(size: 18pt)\nInvoice: #payload.invoice_id \\\nCompany: #payload.company_name";
+      setManagerStatus("New template draft.");
+      renderTemplateList();
+    }
+
+    async function fetchJson(url, options = {}) {
+      const response = await fetch(url, {
+        ...options,
+        headers: {
+          ...(options.headers || {}),
+          ...authHeaders(),
+        },
+      });
+      let body = null;
+      try { body = await response.json(); } catch (_) {}
+      if (!response.ok) {
+        throw new Error((body && body.detail) || `Request failed (${response.status})`);
+      }
+      return body;
+    }
+
+    function renderTemplateList() {
+      templateListEl.innerHTML = "";
+      for (const tpl of templates) {
+        const item = document.createElement("div");
+        item.className = "template-item" + (tpl.template_id === selectedTemplateId ? " active" : "");
+        item.innerHTML = `<div><strong>${tpl.name}</strong></div><div class="small mono">${tpl.template_id}</div>`;
+        item.addEventListener("click", () => selectTemplate(tpl.template_id));
+        templateListEl.appendChild(item);
+      }
+      if (templates.length === 0) {
+        templateListEl.innerHTML = "<div class='template-item small'>No templates yet.</div>";
+      }
+    }
+
+    function refreshPlayTemplateSelect() {
+      const current = playTemplateIdEl.value;
+      playTemplateIdEl.innerHTML = "";
+      for (const tpl of templates) {
+        const option = document.createElement("option");
+        option.value = tpl.template_id;
+        option.textContent = `${tpl.name} (${tpl.template_id})`;
+        playTemplateIdEl.appendChild(option);
+      }
+      if (templates.length === 0) return;
+      if (templates.some(t => t.template_id === current)) {
+        playTemplateIdEl.value = current;
+      } else if (selectedTemplateId) {
+        playTemplateIdEl.value = selectedTemplateId;
+      } else {
+        playTemplateIdEl.value = templates[0].template_id;
+      }
+    }
+
+    async function loadTemplates() {
+      managerListStatusEl.textContent = "Loading templates...";
+      try {
+        templates = await fetchJson("/templates");
+        managerListStatusEl.textContent = `Loaded ${templates.length} template(s).`;
+        renderTemplateList();
+        refreshPlayTemplateSelect();
+      } catch (error) {
+        managerListStatusEl.textContent = String(error);
+      }
+    }
+
+    async function selectTemplate(templateId) {
+      selectedTemplateId = templateId;
+      setManagerStatus("Loading template...");
+      try {
+        const template = await fetchJson(`/templates/${templateId}`);
+        managerTemplateIdEl.value = template.template_id;
+        managerTemplateNameEl.value = template.name;
+        managerTemplateCodeEl.value = template.typst_code;
+        playTemplateIdEl.value = template.template_id;
+        renderTemplateList();
+        setManagerStatus(`Loaded ${template.template_id}`);
+        scheduleRender();
+      } catch (error) {
+        setManagerStatus(String(error));
+      }
+    }
+
+    async function createTemplate() {
+      setManagerStatus("Creating template...");
+      try {
+        const response = await fetchJson("/templates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: managerTemplateNameEl.value.trim(),
+            typst_code: managerTemplateCodeEl.value,
+          }),
+        });
+        await loadTemplates();
+        await selectTemplate(response.template_id);
+        setManagerStatus(`Created ${response.template_id}`);
+      } catch (error) {
+        setManagerStatus(String(error));
+      }
+    }
+
+    async function updateCurrentTemplate() {
+      const templateId = managerTemplateIdEl.value.trim();
+      if (!templateId) {
+        setManagerStatus("Select a template first.");
+        return;
+      }
+      setManagerStatus("Updating template...");
+      try {
+        await fetchJson(`/templates/${templateId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: managerTemplateNameEl.value.trim(),
+            typst_code: managerTemplateCodeEl.value,
+          }),
+        });
+        await loadTemplates();
+        await selectTemplate(templateId);
+        setManagerStatus(`Updated ${templateId}`);
+      } catch (error) {
+        setManagerStatus(String(error));
+      }
+    }
+
+    async function deleteCurrentTemplate() {
+      const templateId = managerTemplateIdEl.value.trim();
+      if (!templateId) {
+        setManagerStatus("Select a template first.");
+        return;
+      }
+      const confirmDelete = window.confirm(`Delete ${templateId}?`);
+      if (!confirmDelete) return;
+
+      setManagerStatus("Deleting template...");
+      try {
+        const response = await fetch(`/templates/${templateId}`, {
+          method: "DELETE",
+          headers: authHeaders(),
+        });
+        if (!response.ok) {
+          let detail = `Request failed (${response.status})`;
+          try {
+            const body = await response.json();
+            detail = body.detail || detail;
+          } catch (_) {}
+          throw new Error(detail);
+        }
+        newTemplateDraft();
+        await loadTemplates();
+        setManagerStatus(`Deleted ${templateId}`);
+      } catch (error) {
+        setManagerStatus(String(error));
+      }
+    }
+
+    function createKvRow(container, key = "", value = "", placeholder = "Value") {
+      const row = document.createElement("div");
+      row.className = "kv-row";
+      row.innerHTML = `
+        <input class="param-key mono" placeholder="key" value="${key}" />
+        <input class="param-value mono" placeholder="${placeholder}" value="${value}" />
+        <button type="button">X</button>
+      `;
+      row.querySelector("button").addEventListener("click", () => {
+        row.remove();
+        refreshPayloadPreview();
+        scheduleRender();
+      });
+      for (const input of row.querySelectorAll("input")) {
+        input.addEventListener("input", () => {
+          refreshPayloadPreview();
+          scheduleRender();
+        });
+      }
+      container.appendChild(row);
+    }
+
+    function collectKv(container) {
+      const out = {};
+      for (const row of container.querySelectorAll(".kv-row")) {
+        const key = row.querySelector(".param-key").value.trim();
+        const value = row.querySelector(".param-value").value.trim();
+        if (!key) continue;
+        out[key] = value;
+      }
+      return out;
+    }
+
+    function getPayloadDataOrThrow() {
+      if (payloadModeEl.value === "raw") {
+        let parsed;
+        try {
+          parsed = JSON.parse(rawPayloadInputEl.value.trim() || "{}");
+        } catch (error) {
+          throw new Error(`Invalid raw JSON payload: ${error.message}`);
+        }
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("Raw payload must be a JSON object.");
+        }
+        return parsed;
+      }
+      return collectKv(dataRowsEl);
+    }
+
+    function buildCompilePayload() {
+      return {
+        data: getPayloadDataOrThrow(),
+        assets: collectKv(assetRowsEl),
+      };
+    }
+
+    function refreshPayloadPreview() {
+      try {
+        payloadPreviewEl.textContent = JSON.stringify(buildCompilePayload(), null, 2);
+      } catch (error) {
+        payloadPreviewEl.textContent = String(error);
+      }
+    }
+
+    function refreshPayloadModeUI() {
+      const isRaw = payloadModeEl.value === "raw";
+      kvPayloadSectionEl.style.display = isRaw ? "none" : "block";
+      rawPayloadSectionEl.style.display = isRaw ? "block" : "none";
+      refreshPayloadPreview();
+    }
+
+    function renderPreview(blob, format) {
+      if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+      lastBlobUrl = URL.createObjectURL(blob);
+      lastExtension = format;
+      downloadBtn.disabled = false;
+
+      if (format === "png") {
+        previewWrapEl.innerHTML = `<img alt="Rendered png" src="${lastBlobUrl}" />`;
+        return;
+      }
+      if (format === "svg") {
+        previewWrapEl.innerHTML = `<object type="image/svg+xml" data="${lastBlobUrl}"></object>`;
+        return;
+      }
+      previewWrapEl.innerHTML = `<iframe title="Rendered pdf" src="${lastBlobUrl}"></iframe>`;
+    }
+
+    async function compileNow() {
+      const templateId = playTemplateIdEl.value;
+      if (!templateId) {
+        setCompileStatus("Select a template.");
+        return;
+      }
+      const payload = buildCompilePayload();
+      const outputFormat = formatEl.value;
+      const t0 = performance.now();
+      setCompileStatus("Compiling...");
+
+      try {
+        const response = await fetch("/compile", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...authHeaders(),
+          },
+          body: JSON.stringify({
+            template_id: templateId,
+            format: outputFormat,
+            data: payload.data,
+            assets: payload.assets,
+          }),
+        });
+        if (!response.ok) {
+          let detail = "Compilation failed";
+          try {
+            const body = await response.json();
+            detail = body.detail || detail;
+          } catch (_) {}
+          throw new Error(detail);
+        }
+        const blob = await response.blob();
+        renderPreview(blob, outputFormat);
+        const elapsedMs = Math.round(performance.now() - t0);
+        setCompileStatus(`Rendered in ${elapsedMs} ms`);
+      } catch (error) {
+        setCompileStatus(String(error));
+      }
+    }
+
+    function scheduleRender() {
+      try {
+        buildCompilePayload();
+      } catch (_) {
+        refreshPayloadPreview();
+        return;
+      }
+      if (!autoRenderEl.checked) return;
+      if (renderTimer) clearTimeout(renderTimer);
+      renderTimer = setTimeout(compileNow, 250);
+    }
+
+    tabManager.addEventListener("click", () => setActiveTab("manager"));
+    tabPlayground.addEventListener("click", () => setActiveTab("playground"));
+    document.getElementById("refreshTemplatesBtn").addEventListener("click", loadTemplates);
+    document.getElementById("newTemplateBtn").addEventListener("click", newTemplateDraft);
+    document.getElementById("createTemplateBtn").addEventListener("click", createTemplate);
+    document.getElementById("updateTemplateBtn").addEventListener("click", updateCurrentTemplate);
+    document.getElementById("deleteTemplateBtn").addEventListener("click", deleteCurrentTemplate);
+    document.getElementById("useInPlaygroundBtn").addEventListener("click", () => {
+      const templateId = managerTemplateIdEl.value.trim();
+      if (!templateId) {
+        setManagerStatus("Select or create a template first.");
+        return;
+      }
+      playTemplateIdEl.value = templateId;
+      setActiveTab("playground");
+      scheduleRender();
+    });
+    document.getElementById("reloadPlayTemplatesBtn").addEventListener("click", loadTemplates);
+    document.getElementById("addDataRowBtn").addEventListener("click", () => {
+      createKvRow(dataRowsEl);
+      refreshPayloadPreview();
+      scheduleRender();
+    });
+    document.getElementById("addAssetRowBtn").addEventListener("click", () => {
+      createKvRow(assetRowsEl, "", "", "https://...");
+      refreshPayloadPreview();
+      scheduleRender();
+    });
+    payloadModeEl.addEventListener("change", () => {
+      refreshPayloadModeUI();
+      scheduleRender();
+    });
+    rawPayloadInputEl.addEventListener("input", () => {
+      refreshPayloadPreview();
+      scheduleRender();
+    });
+    document.getElementById("renderBtn").addEventListener("click", compileNow);
+    document.getElementById("downloadBtn").addEventListener("click", () => {
+      if (!lastBlobUrl || !lastExtension) return;
+      const link = document.createElement("a");
+      link.href = lastBlobUrl;
+      link.download = `output.${lastExtension}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    });
+
+    for (const el of [tokenEl, playTemplateIdEl, formatEl, autoRenderEl]) {
+      el.addEventListener("input", scheduleRender);
+      el.addEventListener("change", scheduleRender);
+    }
+
+    createKvRow(dataRowsEl, "invoice_id", "COT-001");
+    createKvRow(dataRowsEl, "company_name", "Acme");
+    rawPayloadInputEl.value = JSON.stringify({
+      id: "COT-2026-001",
+      company_name: "Acme Servicios S.A.C.",
+      customer_name: "Globex Perú",
+      customers: {
+        contact_name: "María Torres",
+        email: "maria.torres@globex.pe"
+      }
+    }, null, 2);
+    refreshPayloadModeUI();
+    refreshPayloadPreview();
+    newTemplateDraft();
+    loadTemplates();
+  </script>
+</body>
+</html>
